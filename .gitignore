@@ -17,5 +17,11 @@ output/
 *.log
 *.msi
 
-# Camaras registradas: cameras.json guarda las URLs RTSP CON usuario y contraseña
-data/
+# Credenciales RTSP de cámaras (nunca versionar)
+data/cameras.json
+
+# data/config.json SÍ se versiona por petición operativa (token Passport).
+# Rotar el token tras exposición en chats / clones compartidos.
+
+# Logs del agente headless
+logs/

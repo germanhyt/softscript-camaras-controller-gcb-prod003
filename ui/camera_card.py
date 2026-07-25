@@ -94,6 +94,15 @@ class CameraCard(ttk.Frame):
             ttk.Label(self, text=self.camara.ubicacion, style="CardMuted.TLabel").pack(
                 anchor="w", pady=(theme.px(4), 0)
             )
+        ttk.Label(
+            self,
+            text=(
+                f"Sede {self.camara.id_sede} · Puerta {self.camara.id_puerta} · "
+                f"{self.camara.tipo_camara}"
+                + (f" · {self.camara.codigo_lugar}" if self.camara.codigo_lugar else "")
+            ),
+            style="CardMuted.TLabel",
+        ).pack(anchor="w", pady=(theme.px(2), 0))
         ttk.Label(self, text=self.camara.url_enmascarada, style="CardMono.TLabel").pack(
             anchor="w", pady=(theme.px(6), 0)
         )

@@ -23,6 +23,7 @@ from PIL import Image, ImageTk
 from src import detector, ocr, utils
 from src.camera import CameraError
 from src.camera_manager import CameraManager
+from src.integration.bridge import get_parking_bridge
 from src.video_source import VideoSource
 from ui import theme
 
@@ -611,35 +612,93 @@ class MonitorView(ttk.Frame):
 
     def _capturar(self) -> None:
         frame = self.current_frame.copy()
-        model = self._get_detector()
-        detections, yolo_ms = detector.detect_plates(
-            model, frame, conf_threshold=self.confidence_var.get()
+        min_conf = 0.0
+        yolo_conf = float(self.confidence_var.get())
+        try:
+            from src.integration.bridge import get_parking_bridge
+
+            bridge = get_parking_bridge()
+            if bridge.enabled and bridge._client is not None:
+                min_conf = bridge._client.config.ocr_min_confidence
+        except Exception:
+            pass
+
+        from src.oneshot import run_oneshot
+
+        result = run_oneshot(
+            frame,
+            self._get_detector(),
+            self._get_recognizer(),
+            yolo_conf=yolo_conf,
+            ocr_min_confidence=min_conf,
         )
 
-        if not detections:
-            self._set_status("Sin placa detectada.")
-            self._set_no_plate(yolo_ms)
+        if not result.ok:
+            self._set_status(
+                {
+                    "no_detection": "Sin placa detectada.",
+                    "empty_ocr": "OCR vacío tras detección.",
+                    "low_confidence": f"OCR bajo umbral ({min_conf:.2f}).",
+                }.get(result.reason, "Captura sin placa usable."),
+            )
+            self._set_no_plate(result.yolo_ms)
+            self._notificar_parking_sin_lectura(
+                {
+                    "no_detection": "Sin placa detectada por YOLO/OCR",
+                    "empty_ocr": "OCR vacío tras detección YOLO",
+                    "low_confidence": f"OCR bajo umbral {min_conf:.2f}",
+                }.get(result.reason, result.reason)
+            )
             return
 
-        recognizer = self._get_recognizer()
-        plate_results: list[utils.PlateResult] = []
-        ocr_ms_total = 0.0
-        for det in detections:
-            x1, y1, x2, y2 = det["bbox"]
-            crop = frame[y1:y2, x1:x2]
-            plate_text, confidence, ocr_ms = ocr.run_ocr(recognizer, crop)
-            ocr_ms_total += ocr_ms
-            plate_results.append(
-                {"bbox": det["bbox"], "plate": plate_text, "confidence": confidence}
-            )
-
+        plate_results = [
+            {
+                "bbox": result.bbox or (0, 0, frame.shape[1], frame.shape[0]),
+                "plate": result.plate or "",
+                "confidence": result.confidence,
+            }
+        ]
         annotated = utils.draw_annotations(frame, plate_results)
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         filename = OUTPUT_DIR / f"capture_{datetime.now():%Y%m%d_%H%M%S}.jpg"
         cv2.imwrite(str(filename), annotated)
 
-        self._set_result(plate_results, yolo_ms, ocr_ms_total, filename)
+        self._set_result(plate_results, result.yolo_ms, result.ocr_ms, filename)
         self._set_status("Captura guardada.")
+        self._notificar_parking_placa(plate_results)
+
+    def _camara_activa(self):
+        """Devuelve la Camera registrada abierta en el visor, o None (foto/archivo)."""
+        if not self._camara_activa_id:
+            return None
+        try:
+            return self._camera_manager.camara(self._camara_activa_id)
+        except Exception:
+            return None
+
+    def _notificar_parking_placa(self, results: list[utils.PlateResult]) -> None:
+        camara = self._camara_activa()
+        if camara is None:
+            return
+        bridge = get_parking_bridge()
+        if not bridge.enabled:
+            return
+        best = max(results, key=lambda r: r["confidence"])
+        plate = (best.get("plate") or "").strip()
+        if not plate:
+            self._notificar_parking_sin_lectura("OCR vacío tras detección YOLO")
+            return
+        bridge.notify_plate(camara, plate, confidence=float(best.get("confidence") or 0.0))
+        self._set_status(f"Captura guardada · notificando parking ({camara.tipo_camara})…")
+
+    def _notificar_parking_sin_lectura(self, motivo: str) -> None:
+        camara = self._camara_activa()
+        if camara is None:
+            return
+        bridge = get_parking_bridge()
+        if not bridge.enabled:
+            return
+        bridge.notify_sin_lectura(camara, motivo=motivo)
 
     def _set_no_plate(self, yolo_ms: float) -> None:
         self.plate_chip.configure(text="— — — —", fg=theme.PLATE_FG, bg=theme.PLATE_BG)

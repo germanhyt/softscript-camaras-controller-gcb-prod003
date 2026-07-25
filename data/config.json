@@ -1,0 +1,14 @@
+{
+  "parking_api_base_url": "https://admin.estacionamiento.gcbprojects.site/api/v1",
+  "parking_api_token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJhdWQiOiIwMTliMjNiYS02ZTVjLTcyM2UtYTVmYi05MDEzMGRhMmFlY2UiLCJqdGkiOiJlMjQ3MzU3MjRhM2M3ZTQyODg2OWMyMzhlMzhkZjM1MzZkYzU1MzBkNDRiZDRmMTQyMDYwMTljMjZkMDc4N2ZmYjdkMTIzNzdhMzNjMTE5ZiIsImlhdCI6MTc3MDMyNjczNy45NTM0OTYsIm5iZiI6MTc3MDMyNjczNy45NTM1MTYsImV4cCI6MTgwMTg2MjczNy45MzQ3MDQsInN1YiI6IjE1Iiwic2NvcGVzIjpbXX0.0V7ZcdwcY1MsTwtcDv4LHNnFjR__7yFPA4S9vRtGboOCse9TSar9Uyf3-ygdDBBAvaZ7iu2wp1b3Yo2e2UQhQn02RGr0AGfgEfwtYLTDNOemZWjS-FMw5ENqhMATbaFxbs2sx4Oy2OpmJ6bwE1Z21q3bTVvVfZBf6jsJ6B3silJw8dQKz6ndRtWoioLfUPTmY_TQ9Pl2BT8IKchJXTEuGu3fPAdDAsS4JuPqbt9aSUhg76BnwuWSUgiss-D6c5lN42pJtUFCD1EJPQewJp1lbDgvl058pA3mnWmzcXOFjU1POr07xBMnepkmA3lOUlqxk3a8aEYs_O75_9FoPaGxJjBLK0uqKFBd9YbFPShCSysPaqmMPLkC2d96wzIbuAOp5KtpvZHDd9o6hsDobAP0ovhmtu7zQmmeCzwwsy27QHFM5_ntR4pcA5HpsZvbLCjWuePbkyyDRKMC6_W-g2whO1Twbp4kit1GWOqfhjqSGYc_UmKClZyMB2LYcOiuG_bPdwjvRylv_WsQSSUXjy_jzX9zLFTPgv5FnaQXgicbrNXYu6-oGpeeSIuL01rqw9y8skgEz8y2XnVaCH6RKETy0oc-GbcuCaRk_bDPKH_aVPqeiEdnwgyENx1T8UigTNjWDdnx8ztUM3G8JSC_enUI7DuW9j04i8pgcO-afg2i0I8",
+  "parking_api_timeout_seconds": 10,
+  "order_polling_enabled": true,
+  "order_poll_interval_seconds": 1,
+  "order_event_local_ttl_seconds": 120,
+  "continuous_capture_enabled": false,
+  "agente_id": "alpr-p3",
+  "http_max_retries": 3,
+  "http_retry_backoff_seconds": 0.5,
+  "ocr_min_confidence": 0.35,
+  "yolo_conf": 0.25
+}

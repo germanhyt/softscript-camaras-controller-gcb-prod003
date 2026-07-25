@@ -41,11 +41,13 @@ class CamerasView(ttk.Frame):
         camera_manager: CameraManager,
         *,
         al_abrir_camara: Callable[[str], None],
+        al_cambiar_camaras: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(parent, padding=(theme.px(16), theme.px(12)))
         self._repository = repository
         self._camera_manager = camera_manager
         self._al_abrir_camara = al_abrir_camara
+        self._al_cambiar_camaras = al_cambiar_camaras
 
         # Estado volátil: el resultado de la última prueba de cada cámara. No se
         # persiste a propósito -- mostrar un "Conectada" de hace tres días como si
@@ -63,6 +65,10 @@ class CamerasView(ttk.Frame):
         self.nombre_var = tk.StringVar()
         self.ubicacion_var = tk.StringVar()
         self.url_var = tk.StringVar()
+        self.id_sede_var = tk.StringVar(value="1")
+        self.id_puerta_var = tk.StringVar(value="1")
+        self.tipo_camara_var = tk.StringVar(value="entrada")
+        self.codigo_lugar_var = tk.StringVar()
         self.form_status_var = tk.StringVar(value="")
         self.resumen_var = tk.StringVar(value="")
 
@@ -126,6 +132,14 @@ class CamerasView(ttk.Frame):
         self.entrada_nombre = self._campo(panel, "Nombre", self.nombre_var, "Entrada A")
         self._campo(panel, "Ubicación", self.ubicacion_var, "Garita norte")
         self._campo(panel, "URL RTSP", self.url_var, EJEMPLO_URL)
+
+        ttk.Label(panel, text="Integración parking", style="GroupTitle.TLabel").pack(
+            anchor="w", pady=(theme.px(4), theme.px(8))
+        )
+        self._campo(panel, "ID sede", self.id_sede_var, "1")
+        self._campo(panel, "ID puerta (PK de tabla puertas)", self.id_puerta_var, "3")
+        self._campo(panel, "Tipo cámara (entrada|salida)", self.tipo_camara_var, "entrada")
+        self._campo(panel, "Código lugar", self.codigo_lugar_var, "CAM-ENT-03")
 
         ttk.Label(
             panel,
@@ -305,6 +319,10 @@ class CamerasView(ttk.Frame):
         self.nombre_var.set(camara.nombre)
         self.ubicacion_var.set(camara.ubicacion)
         self.url_var.set(camara.url_rtsp)
+        self.id_sede_var.set(str(camara.id_sede))
+        self.id_puerta_var.set(str(camara.id_puerta))
+        self.tipo_camara_var.set(camara.tipo_camara)
+        self.codigo_lugar_var.set(camara.codigo_lugar)
         self.form_titulo_var.set(f"EDITAR · {camara.nombre.upper()}")
         self.boton_guardar.configure(text="Probar y guardar cambios")
         self.boton_cancelar.pack(fill="x", pady=(theme.px(8), 0))
@@ -315,6 +333,10 @@ class CamerasView(ttk.Frame):
         self.nombre_var.set("")
         self.ubicacion_var.set("")
         self.url_var.set("")
+        self.id_sede_var.set("1")
+        self.id_puerta_var.set("1")
+        self.tipo_camara_var.set("entrada")
+        self.codigo_lugar_var.set("")
         self.form_titulo_var.set("NUEVA CÁMARA")
         self.boton_guardar.configure(text="Probar y guardar")
         self.boton_cancelar.pack_forget()
@@ -332,6 +354,7 @@ class CamerasView(ttk.Frame):
         except CameraError as exc:
             self._set_form_status(str(exc), error=True)
         self.refrescar()
+        self._avisar_cambio_camaras()
 
     def _eliminar(self, camera_id: str) -> None:
         try:
@@ -345,6 +368,7 @@ class CamerasView(ttk.Frame):
         except CameraError as exc:
             self._set_form_status(str(exc), error=True)
         self.refrescar()
+        self._avisar_cambio_camaras()
 
     def _probar(self, camera_id: str) -> None:
         """Prueba de conexión de una cámara ya registrada, desde su tarjeta."""
@@ -372,15 +396,29 @@ class CamerasView(ttk.Frame):
         """Valida el formulario, prueba la conexión y recién ahí persiste."""
         try:
             url = validar_url_rtsp(self.url_var.get())
+            id_sede = int(self.id_sede_var.get().strip())
+            id_puerta = int(self.id_puerta_var.get().strip())
+            tipo_camara = self.tipo_camara_var.get().strip().lower()
+            codigo_lugar = self.codigo_lugar_var.get().strip()
             if self._editando_id is None:
                 candidata = Camera.nueva(
-                    self.nombre_var.get(), self.ubicacion_var.get(), url
+                    self.nombre_var.get(),
+                    self.ubicacion_var.get(),
+                    url,
+                    id_sede=id_sede,
+                    id_puerta=id_puerta,
+                    tipo_camara=tipo_camara,
+                    codigo_lugar=codigo_lugar,
                 )
             else:
                 candidata = self._repository.obtener(self._editando_id).con_cambios(
                     nombre=self.nombre_var.get(),
                     ubicacion=self.ubicacion_var.get(),
                     url_rtsp=url,
+                    id_sede=id_sede,
+                    id_puerta=id_puerta,
+                    tipo_camara=tipo_camara,
+                    codigo_lugar=codigo_lugar,
                 )
         except (ValueError, CameraError) as exc:
             self._set_form_status(str(exc), error=True)
@@ -417,6 +455,14 @@ class CamerasView(ttk.Frame):
         self.nueva_camara()
         self._set_form_status(mensaje)
         self.refrescar()
+        self._avisar_cambio_camaras()
+
+    def _avisar_cambio_camaras(self) -> None:
+        if self._al_cambiar_camaras is not None:
+            try:
+                self._al_cambiar_camaras()
+            except Exception:
+                logger.exception("Callback al_cambiar_camaras falló")
 
     def _probar_en_hilo(self, url: str, al_terminar: Callable[[ProbeResult], None]) -> None:
         """Corre la validación fuera del hilo de Tk y entrega el resultado por una cola.

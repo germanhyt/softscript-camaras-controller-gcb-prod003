@@ -3,6 +3,8 @@
 Sin dependencias de GStreamer, tkinter ni del archivo JSON: esto es solo el dato
 y sus reglas. `Camera` es inmutable a proposito -- una instancia puede viajar al
 hilo de validacion (ver `camera_probe`) sin que el hilo de la GUI la mute debajo.
+
+prod003 es one-shot sobre frame completo: no hay ROI ni gate de polígono.
 """
 
 from __future__ import annotations
@@ -12,6 +14,8 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
+
+TIPOS_CAMARA_VALIDOS = frozenset({"entrada", "salida"})
 
 
 class CameraError(Exception):
@@ -78,6 +82,13 @@ def enmascarar_url(url: str) -> str:
     return f"rtsp://{autoridad}{ruta}"
 
 
+def _normalizar_tipo_camara(tipo: str | None) -> str:
+    valor = (tipo or "entrada").strip().lower()
+    if valor not in TIPOS_CAMARA_VALIDOS:
+        raise ValueError("tipo_camara debe ser 'entrada' o 'salida'.")
+    return valor
+
+
 @dataclass(frozen=True, slots=True)
 class Camera:
     """Una camara IP registrada. Los nombres de campo son los del archivo JSON."""
@@ -89,9 +100,26 @@ class Camera:
     fecha_creacion: str
     fecha_modificacion: str
     habilitada: bool = True
+    # Campos de integración con el parking (contrato ALPR v1).
+    # Defaults seguros: una cámara vieja sin estos campos sigue cargando.
+    id_sede: int = 1
+    id_puerta: int = 1
+    tipo_camara: str = "entrada"
+    codigo_lugar: str = ""
 
     @classmethod
-    def nueva(cls, nombre: str, ubicacion: str, url_rtsp: str, *, habilitada: bool = True) -> Camera:
+    def nueva(
+        cls,
+        nombre: str,
+        ubicacion: str,
+        url_rtsp: str,
+        *,
+        habilitada: bool = True,
+        id_sede: int = 1,
+        id_puerta: int = 1,
+        tipo_camara: str = "entrada",
+        codigo_lugar: str = "",
+    ) -> Camera:
         """Crea una camara con id y fechas generados. Valida nombre y URL."""
         nombre_limpio = nombre.strip()
         if not nombre_limpio:
@@ -105,6 +133,10 @@ class Camera:
             fecha_creacion=ahora,
             fecha_modificacion=ahora,
             habilitada=habilitada,
+            id_sede=int(id_sede),
+            id_puerta=int(id_puerta),
+            tipo_camara=_normalizar_tipo_camara(tipo_camara),
+            codigo_lugar=str(codigo_lugar or "").strip(),
         )
 
     def con_cambios(self, **campos: Any) -> Camera:
@@ -123,11 +155,26 @@ class Camera:
             campos["ubicacion"] = campos["ubicacion"].strip()
         if "url_rtsp" in campos:
             campos["url_rtsp"] = validar_url_rtsp(campos["url_rtsp"])
+        if "tipo_camara" in campos:
+            campos["tipo_camara"] = _normalizar_tipo_camara(campos["tipo_camara"])
+        if "id_sede" in campos:
+            campos["id_sede"] = int(campos["id_sede"])
+        if "id_puerta" in campos:
+            campos["id_puerta"] = int(campos["id_puerta"])
+        if "codigo_lugar" in campos:
+            campos["codigo_lugar"] = str(campos["codigo_lugar"] or "").strip()
+        # Ignorar 'roi' si llega de JSON legacy o callers antiguos: prod003 no usa ROI.
+        campos.pop("roi", None)
         return replace(self, fecha_modificacion=_ahora_iso(), **campos)
 
     @property
     def url_enmascarada(self) -> str:
         return enmascarar_url(self.url_rtsp)
+
+    @property
+    def poller_key(self) -> str:
+        """Clave compartida por cámaras de la misma sede/puerta/tipo."""
+        return f"{self.id_sede}:{self.id_puerta}:{self.tipo_camara}"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -138,11 +185,15 @@ class Camera:
             "fecha_creacion": self.fecha_creacion,
             "fecha_modificacion": self.fecha_modificacion,
             "habilitada": self.habilitada,
+            "id_sede": self.id_sede,
+            "id_puerta": self.id_puerta,
+            "tipo_camara": self.tipo_camara,
+            "codigo_lugar": self.codigo_lugar,
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Camera:
-        """Reconstruye desde el JSON. Ignora claves extra para tolerar formatos futuros."""
+        """Reconstruye desde el JSON. Ignora claves extra (p.ej. roi legacy)."""
         try:
             return cls(
                 id=str(data["id"]),
@@ -152,6 +203,10 @@ class Camera:
                 fecha_creacion=str(data["fecha_creacion"]),
                 fecha_modificacion=str(data["fecha_modificacion"]),
                 habilitada=bool(data.get("habilitada", True)),
+                id_sede=int(data.get("id_sede", 1)),
+                id_puerta=int(data.get("id_puerta", 1)),
+                tipo_camara=_normalizar_tipo_camara(str(data.get("tipo_camara", "entrada"))),
+                codigo_lugar=str(data.get("codigo_lugar", "") or "").strip(),
             )
         except KeyError as exc:
             raise ValueError(f"Falta el campo {exc} en el registro de cámara.") from exc

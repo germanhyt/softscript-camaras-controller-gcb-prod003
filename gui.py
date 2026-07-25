@@ -16,6 +16,9 @@ import psutil
 from src import ocr
 from src.camera_manager import CameraManager
 from src.camera_repository import CameraRepository
+from src.integration.bridge import get_parking_bridge
+from src.integration.poller_supervisor import OrderPollerSupervisor
+from src.oneshot_order_handler import OneShotOrderHandler
 from ui import theme
 from ui.cameras_view import CamerasView
 from ui.monitor_view import MonitorView
@@ -42,9 +45,32 @@ class App:
         # Cableado de dependencias: un solo repositorio y un solo manager para toda la app.
         self.repository = CameraRepository()
         self.camera_manager = CameraManager(self.repository)
+        self._parking_bridge = get_parking_bridge()
 
         self.system_stats_var = tk.StringVar(value="CPU  —    RAM  —")
         self._build_layout()
+
+        # One-shot: al tomar una orden del parking se dispara captura automática.
+        yolo_conf = 0.25
+        ocr_min = 0.35
+        if self._parking_bridge.enabled and self._parking_bridge._client is not None:
+            yolo_conf = self._parking_bridge._client.config.yolo_conf
+            ocr_min = self._parking_bridge._client.config.ocr_min_confidence
+
+        self._oneshot_handler = OneShotOrderHandler(
+            self.camera_manager,
+            bridge=self._parking_bridge,
+            get_detector=self.monitor._get_detector,
+            get_recognizer=self.monitor._get_recognizer,
+            yolo_conf=yolo_conf,
+            ocr_min_confidence=ocr_min,
+            on_result=self._on_oneshot_result,
+        )
+        self._poller_supervisor = OrderPollerSupervisor(
+            self.repository,
+            self._parking_bridge,
+            on_order=self._oneshot_handler.handle_order,
+        )
 
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.bind("<F11>", self._alternar_pantalla_completa)
@@ -52,6 +78,30 @@ class App:
 
         psutil.cpu_percent(interval=None)  # primera llamada de referencia, siempre da 0.0
         self._update_system_stats()
+        if self._poller_supervisor.start_background():
+            logger.info("Pollers parking activos → captura one-shot automática")
+        elif self._parking_bridge.disabled_reason:
+            logger.info("Parking offline: %s", self._parking_bridge.disabled_reason)
+
+    def _on_oneshot_result(self, camera, result) -> None:
+        """Feedback en la barra del Monitor (thread-safe vía after)."""
+        if result.ok and result.plate:
+            msg = (
+                f"One-shot OK «{camera.nombre}»: {result.plate} "
+                f"(conf={result.confidence:.2f})"
+            )
+            kind = "ok"
+        else:
+            msg = f"One-shot «{camera.nombre}»: {result.reason}"
+            kind = "error"
+
+        def _ui() -> None:
+            try:
+                self.monitor._set_status(msg, kind=kind)
+            except Exception:
+                logger.exception("No se pudo actualizar status one-shot")
+
+        self.root.after(0, _ui)
 
     def _dimensionar_ventana(self) -> None:
         """Arranca maximizada, con un tamaño razonable para cuando se la restaure."""
@@ -105,12 +155,18 @@ class App:
             self.repository,
             self.camera_manager,
             al_abrir_camara=self._abrir_en_monitor,
+            al_cambiar_camaras=self._refrescar_pollers,
         )
         self.notebook.add(self.monitor, text="Monitor")
         self.notebook.add(self.cameras, text="Cámaras")
 
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(1, weight=1)
+
+    def _refrescar_pollers(self) -> None:
+        supervisor = getattr(self, "_poller_supervisor", None)
+        if supervisor is not None:
+            supervisor.refresh()
 
     def _abrir_en_monitor(self, camera_id: str) -> None:
         """Unico puente entre pestañas: la lista pide ver una cámara, el visor la abre."""
@@ -126,6 +182,10 @@ class App:
     def _on_close(self) -> None:
         self.monitor.cerrar()
         self.camera_manager.cerrar_todas()
+        try:
+            self._parking_bridge.shutdown()
+        except Exception:
+            logger.exception("Error cerrando parking bridge")
         self.root.destroy()
 
 

@@ -55,6 +55,44 @@ La pestaña **Cámaras** registra cámaras RTSP y las abre en el visor.
 
 Las cámaras se guardan en `data/cameras.json`, que está en `.gitignore` porque contiene credenciales.
 
+## Integración con el parking (contrato ALPR v1)
+
+La capa HTTP vive en `src/integration/` y se configura **solo por JSON** (no `.env`).
+Modo **one-shot**: al tomar una orden del parking se dispara una captura automática
+(frame completo, sin ROI). Referencia del agente anterior integrado:
+`C:\Users\gcbso\Documents\estacionamiento\CAMARAS\softscript-camaras-controller-gcb-prod002`.
+
+```bash
+# En la máquina edge (donde corre el agente):
+copy config.example.json data\config.json
+# Editar data\config.json: parking_api_base_url + parking_api_token
+# Ajustar ocr_min_confidence (default 0.35) según pruebas en sede
+pip install aiohttp
+```
+
+- `data/config.json` — URL base (`…/api/v1`), token Passport, umbrales one-shot
+- `data/cameras.json` — cada cámara lleva `id_sede`, `id_puerta`, `tipo_camara`, `codigo_lugar`
+- Contrato: repo parking `docs/contrato-alpr-v1.md`
+
+### Producción headless (sin GUI)
+
+```bash
+python agent_main.py --log-file logs/agent.log
+# o en Windows:
+scripts\run_agent_headless.bat
+```
+
+El runner (`src/agent/runner.py`) carga modelos, abre cámaras habilitadas, arranca pollers y dispara one-shot al tomar una orden. La GUI sigue siendo solo para operación/prueba.
+
+Arquitectura (Mermaid): [`docs/ARQUITECTURA_ONESHOT.md`](docs/ARQUITECTURA_ONESHOT.md).
+
+Tests:
+
+```bash
+set PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+python -m pytest tests/ -v -p asyncio
+```
+
 El transporte no se fuerza: se prueba UDP y se cae a TCP solo, igual que VLC. Las credenciales viajan como usuario y contraseña del cliente RTSP, no dentro de la URL, así que una contraseña con `@`, `:` o espacios no rompe nada.
 
 ### Cuando una cámara no conecta
