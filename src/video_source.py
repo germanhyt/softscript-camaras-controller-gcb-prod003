@@ -133,6 +133,7 @@ class VideoSource:
 
         self._frame_lock = threading.Lock()
         self._latest_frame: np.ndarray | None = None
+        self._latest_frame_ts: float = 0.0
         self._ultimo_error: str | None = None
 
         self._stop_requested = threading.Event()
@@ -169,6 +170,13 @@ class VideoSource:
             if self._finalizado.is_set():
                 return None
 
+    def frame_con_edad(self) -> tuple[np.ndarray | None, float]:
+        """Último frame y su antigüedad en segundos (inf si nunca llegó ninguno)."""
+        with self._frame_lock:
+            if self._latest_frame is None:
+                return None, float("inf")
+            return self._latest_frame, time.monotonic() - self._latest_frame_ts
+
     def esperar_frame_nuevo(self, timeout: float) -> np.ndarray | None:
         """Espera un frame distinto al actual (útil en ráfagas one-shot)."""
         previo = self.get_latest_frame()
@@ -182,6 +190,35 @@ class VideoSource:
                 return frame
             time.sleep(0.03)
         return self.get_latest_frame()
+
+    def esperar_frame_fresco(
+        self, max_age: float, timeout: float, *, no_antes_de: float | None = None
+    ) -> tuple[np.ndarray | None, float]:
+        """Espera un frame reciente de verdad.
+
+        Con cola de vehículos, el buffer puede contener el auto anterior si el hilo de
+        captura quedó sin CPU: exigir edad máxima evita leer una placa ya procesada.
+        `no_antes_de` (reloj monotónico) descarta frames capturados antes de ese
+        instante, típicamente el momento en que llegó la orden.
+        """
+        limite = time.monotonic() + timeout
+        while True:
+            with self._frame_lock:
+                frame = self._latest_frame
+                ts = self._latest_frame_ts
+            if frame is not None:
+                edad = time.monotonic() - ts
+                bastante_nuevo = no_antes_de is None or ts >= no_antes_de
+                if edad <= max_age and bastante_nuevo:
+                    return frame, edad
+            if self._finalizado.is_set():
+                break
+            if time.monotonic() >= limite:
+                break
+            time.sleep(0.02)
+
+        frame, edad = self.frame_con_edad()
+        return frame, edad
 
     @property
     def ultimo_error(self) -> str | None:
@@ -364,6 +401,7 @@ class VideoSource:
         frame = _sample_to_bgr_ndarray(sample)
         with self._frame_lock:
             self._latest_frame = frame
+            self._latest_frame_ts = time.monotonic()
         self._frame_disponible.set()
 
 

@@ -138,6 +138,18 @@ class CameraManager:
         fuente = self.abrir(camera_id)
         return fuente.esperar_frame_nuevo(timeout_s)
 
+    def esperar_frame_fresco(
+        self,
+        camera_id: str,
+        max_age_s: float,
+        timeout_s: float,
+        *,
+        no_antes_de: float | None = None,
+    ) -> tuple[np.ndarray | None, float]:
+        """Frame reciente + su edad. Evita analizar el vehículo anterior de la cola."""
+        fuente = self.abrir(camera_id)
+        return fuente.esperar_frame_fresco(max_age_s, timeout_s, no_antes_de=no_antes_de)
+
     def camara(self, camera_id: str) -> Camera:
         """Atajo de lectura al repositorio, para no exponerlo entero a la vista."""
         return self._repository.obtener(camera_id)

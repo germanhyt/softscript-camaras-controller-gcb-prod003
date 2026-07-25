@@ -23,6 +23,7 @@ from PIL import Image, ImageTk
 from src import detector, ocr, utils
 from src.camera import CameraError
 from src.camera_manager import CameraManager
+from src.inference_state import hay_inferencia, inferencia_activa
 from src.integration.bridge import get_parking_bridge
 from src.video_source import VideoSource
 from ui import theme
@@ -62,6 +63,10 @@ MIN_PREVIEW_SIZE = (320, 240)  # medidas del diseño (96 DPI); se escalan al usa
 # Polling de la GUI hacia VideoSource: ya no depende del FPS de la fuente
 # (get_latest_frame no bloquea), asi que un valor fijo cercano a 30fps alcanza.
 _PREVIEW_POLL_MS = 33
+
+# Mientras corre una captura one-shot se deja de dibujar: el preview compite por CPU
+# con la inferencia y hace que el hilo de captura entregue frames atrasados.
+_PREVIEW_POLL_INFERENCIA_MS = 200
 
 # Holgura que se le deja al mainloop entre frames. Dibujar a pantalla completa cuesta
 # mas que el ciclo de 33ms, y sin esto el bucle de preview se encadenaria sin pausa: la
@@ -500,17 +505,22 @@ class MonitorView(ttk.Frame):
             self._set_status("La cámara se cerró desde Administración de cámaras.")
             return
         inicio = time.perf_counter()
-        frame = self.video_source.get_latest_frame()
-        if frame is not None:
-            if self.current_frame is None and self._fuente_propietario == "camara":
-                self._set_status("Transmitiendo.")
-            self.current_frame = frame
-            self._render_frame(frame)
+        # Durante una captura one-shot, YOLO+OCR se lleva los núcleos: si además
+        # dibujamos a 30fps, el hilo de captura RTSP se atrasa y el video se traba.
+        en_inferencia = hay_inferencia()
+        if not en_inferencia:
+            frame = self.video_source.get_latest_frame()
+            if frame is not None:
+                if self.current_frame is None and self._fuente_propietario == "camara":
+                    self._set_status("Transmitiendo.")
+                self.current_frame = frame
+                self._render_frame(frame)
         dibujo_ms = (time.perf_counter() - inicio) * 1000
 
         # El intervalo es lo que FALTA para el próximo ciclo, no el ciclo entero: sumarle
         # la espera al tiempo ya gastado dibujando bajaría los fps a la mitad.
-        ciclo_ms = max(_PREVIEW_POLL_MS, dibujo_ms * _FACTOR_HOLGURA_PREVIEW)
+        poll_ms = _PREVIEW_POLL_INFERENCIA_MS if en_inferencia else _PREVIEW_POLL_MS
+        ciclo_ms = max(poll_ms, dibujo_ms * _FACTOR_HOLGURA_PREVIEW)
         self._video_after_id = self.root.after(
             max(1, round(ciclo_ms - dibujo_ms)), self._advance_video
         )
@@ -631,13 +641,14 @@ class MonitorView(ttk.Frame):
 
         from src.oneshot import run_oneshot
 
-        result = run_oneshot(
-            frame,
-            self._get_detector(),
-            self._get_recognizer(),
-            yolo_conf=yolo_conf,
-            ocr_min_confidence=min_conf,
-        )
+        with inferencia_activa():
+            result = run_oneshot(
+                frame,
+                self._get_detector(),
+                self._get_recognizer(),
+                yolo_conf=yolo_conf,
+                ocr_min_confidence=min_conf,
+            )
 
         if not result.ok:
             self._set_status(

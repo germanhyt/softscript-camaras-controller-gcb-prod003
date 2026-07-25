@@ -14,5 +14,6 @@
   "oneshot_frame_wait_seconds": 8,
   "oneshot_attempts": 3,
   "oneshot_attempt_interval_seconds": 0.45,
+  "oneshot_max_frame_age_seconds": 0.8,
   "oneshot_save_failures": true
 }

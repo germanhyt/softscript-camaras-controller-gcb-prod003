@@ -102,4 +102,35 @@ def test_oneshot_config_defaults():
     )
     assert cfg.oneshot_attempts == 3
     assert cfg.oneshot_frame_wait_seconds == 8.0
+    assert cfg.oneshot_max_frame_age_seconds == 0.8
     assert cfg.oneshot_save_failures is True
+
+
+def test_frame_fresco_rechaza_buffer_viejo():
+    """Con cola de vehículos, un frame viejo pertenece al auto anterior."""
+    import time as _time
+
+    from src.video_source import VideoSource
+
+    fuente = VideoSource.__new__(VideoSource)
+    fuente._frame_lock = __import__("threading").Lock()
+    fuente._finalizado = __import__("threading").Event()
+    fuente._latest_frame = np.zeros((8, 8, 3), dtype=np.uint8)
+    fuente._latest_frame_ts = _time.monotonic() - 5.0
+
+    frame, edad = fuente.esperar_frame_fresco(0.8, 0.15)
+    assert frame is not None
+    assert edad > 0.8  # se devuelve, pero marcado como obsoleto para descartarlo
+
+    fuente._latest_frame_ts = _time.monotonic()
+    frame, edad = fuente.esperar_frame_fresco(0.8, 0.15)
+    assert edad < 0.8
+
+
+def test_inference_state_gate():
+    from src.inference_state import hay_inferencia, inferencia_activa
+
+    assert hay_inferencia() is False
+    with inferencia_activa():
+        assert hay_inferencia() is True
+    assert hay_inferencia() is False

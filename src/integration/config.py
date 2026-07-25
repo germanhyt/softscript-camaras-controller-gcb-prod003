@@ -47,6 +47,8 @@ class ParkingConfig:
     oneshot_frame_wait_seconds: float = 8.0
     oneshot_attempts: int = 3
     oneshot_attempt_interval_seconds: float = 0.45
+    # Edad máxima aceptable del frame: con cola de autos, un frame viejo es el vehículo previo.
+    oneshot_max_frame_age_seconds: float = 0.8
     oneshot_save_failures: bool = True
 
     @property
@@ -208,6 +210,12 @@ def parse_parking_config(raw: dict[str, Any]) -> ParkingConfig:
             default=0.45,
             minimum=0.05,
             maximum=3.0,
+        ),
+        oneshot_max_frame_age_seconds=_clamp_float(
+            data.get("oneshot_max_frame_age_seconds", 0.8),
+            default=0.8,
+            minimum=0.1,
+            maximum=5.0,
         ),
         oneshot_save_failures=_as_bool(data.get("oneshot_save_failures"), True),
     )
