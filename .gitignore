@@ -11,6 +11,11 @@ wheels/
 
 # Symlinks generados para que ultralytics reconozca los exports OpenVINO
 .ov_cache/
+ 
+# Salidas generadas por ejecuciones locales
+output/
+*.log
+*.msi
 
 # Camaras registradas: cameras.json guarda las URLs RTSP CON usuario y contraseña
 data/

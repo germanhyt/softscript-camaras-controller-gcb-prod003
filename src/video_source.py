@@ -69,12 +69,15 @@ _PULL_TIMEOUT_NS = Gst.SECOND // 10 if hasattr(Gst, "SECOND") else 100_000_000
 # la conexion inicial: el primer frame de una camara RTSP suele tardar 1-4 s.
 _WATCHDOG_SIN_FRAMES_S = 15.0
 
-# Ajustes del origen RTSP. No se fija `protocols`: el valor por defecto de rtspsrc
-# (udp+udp-mcast+tcp) prueba UDP y cae a TCP solo, que es lo que hace VLC. Forzar TCP
-# deja fuera a las camaras y apps emisoras que no implementan RTSP interleaved.
-_LATENCIA_RTSP_MS = 200  # 100 se queda corto en WiFi con jitter; solo agrega retardo
-_TIMEOUT_UDP_US = 5_000_000  # espera de datos UDP antes de que rtspsrc reintente por TCP
-_TIMEOUT_TCP_US = 10_000_000  # la mitad del defecto: no dejar el alta colgada 20s
+# Ajustes del origen RTSP.
+# `protocols=0x1` fuerza transporte UDP puro (GstRtspLowerTrans.UDP). Elimina la
+# negociacion TCP y reduce la latencia de red al minimo. Si la camara no soporta
+# UDP (o hay un NAT que lo bloquea), la conexion fallara sin fallback a TCP -- en
+# ese caso cambiar a 0x5 (udp+tcp) o eliminar la propiedad para volver al defecto.
+_LATENCIA_RTSP_MS = 50       # jitterbuffer minimo viable en LAN; subir a 100-200 si hay jitter en WiFi
+_PROTOCOLS_RTSP   = 0x1      # 0x1=udp | 0x4=tcp | 0x5=udp+tcp | 0x7=udp+udp-mcast+tcp (defecto)
+_TIMEOUT_UDP_US   = 5_000_000  # espera de datos UDP antes de declarar error
+_TIMEOUT_TCP_US   = 10_000_000  # la mitad del defecto: no dejar el alta colgada 20s
 
 
 def separar_credenciales(url: str) -> tuple[str, str | None, str | None]:
@@ -303,10 +306,11 @@ class VideoSource:
     def _on_source_setup(self, _origen: Gst.Element, fuente: Gst.Element) -> None:
         """Configura el rtspsrc interno en cuanto uridecodebin lo crea."""
         for nombre, valor in (
-            ("user-id", self._usuario),
-            ("user-pw", self._clave),
-            ("latency", _LATENCIA_RTSP_MS),
-            ("timeout", _TIMEOUT_UDP_US),
+            ("user-id",   self._usuario),
+            ("user-pw",   self._clave),
+            ("latency",   _LATENCIA_RTSP_MS),
+            ("protocols", _PROTOCOLS_RTSP),
+            ("timeout",   _TIMEOUT_UDP_US),
             ("tcp-timeout", _TIMEOUT_TCP_US),
         ):
             if valor is not None and fuente.find_property(nombre) is not None:
