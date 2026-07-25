@@ -89,3 +89,17 @@ def test_oneshot_ok():
     assert result.plate == "ABC123"
     assert result.bbox == (1, 2, 30, 40)
     assert result.confidence == pytest.approx(0.88)
+
+
+def test_oneshot_config_defaults():
+    from src.integration.config import parse_parking_config
+
+    cfg = parse_parking_config(
+        {
+            "parking_api_base_url": "https://parking.test/api/v1",
+            "parking_api_token": "token-ok",
+        }
+    )
+    assert cfg.oneshot_attempts == 3
+    assert cfg.oneshot_frame_wait_seconds == 8.0
+    assert cfg.oneshot_save_failures is True

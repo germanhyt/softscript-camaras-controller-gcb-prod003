@@ -169,6 +169,20 @@ class VideoSource:
             if self._finalizado.is_set():
                 return None
 
+    def esperar_frame_nuevo(self, timeout: float) -> np.ndarray | None:
+        """Espera un frame distinto al actual (útil en ráfagas one-shot)."""
+        previo = self.get_latest_frame()
+        prev_id = id(previo) if previo is not None else None
+        limite = time.monotonic() + timeout
+        while time.monotonic() < limite:
+            if self._finalizado.is_set():
+                return None
+            frame = self.get_latest_frame()
+            if frame is not None and id(frame) != prev_id:
+                return frame
+            time.sleep(0.03)
+        return self.get_latest_frame()
+
     @property
     def ultimo_error(self) -> str | None:
         """Ultimo error reportado por GStreamer, o None si nunca fallo."""

@@ -43,6 +43,11 @@ class ParkingConfig:
     # Recalibrar en sede; no copiar MIN_OCR_SCORE de PaddleOCR/prod002.
     ocr_min_confidence: float = 0.35
     yolo_conf: float = 0.25
+    # One-shot: warmup RTSP + ráfaga corta antes de sin-lectura.
+    oneshot_frame_wait_seconds: float = 8.0
+    oneshot_attempts: int = 3
+    oneshot_attempt_interval_seconds: float = 0.45
+    oneshot_save_failures: bool = True
 
     @property
     def base_url(self) -> str:
@@ -186,6 +191,25 @@ def parse_parking_config(raw: dict[str, Any]) -> ParkingConfig:
             minimum=0.05,
             maximum=0.95,
         ),
+        oneshot_frame_wait_seconds=_clamp_float(
+            data.get("oneshot_frame_wait_seconds", 8.0),
+            default=8.0,
+            minimum=1.0,
+            maximum=30.0,
+        ),
+        oneshot_attempts=_clamp_int(
+            data.get("oneshot_attempts", 3),
+            default=3,
+            minimum=1,
+            maximum=10,
+        ),
+        oneshot_attempt_interval_seconds=_clamp_float(
+            data.get("oneshot_attempt_interval_seconds", 0.45),
+            default=0.45,
+            minimum=0.05,
+            maximum=3.0,
+        ),
+        oneshot_save_failures=_as_bool(data.get("oneshot_save_failures"), True),
     )
 
 

@@ -61,14 +61,14 @@ class CameraManager:
             self._fuentes[camera_id] = fuente
             return fuente
 
-    def abrir_exclusiva(self, camera_id: str) -> VideoSource:
+    def abrir_exclusiva(self, camera_id: str, *, preservar: set[str] | None = None) -> VideoSource:
         """Cierra las demas camaras y deja abierta solo esta.
 
-        Es lo que necesita un visor de una sola camara: evita que queden pipelines
-        RTSP consumiendo CPU y ancho de banda de una camara que ya nadie mira.
+        `preservar`: ids que no se cierran (p. ej. camaras usadas por pollers one-shot).
         """
+        preservar = preservar or set()
         with self._lock:
-            for otro_id in [i for i in self._fuentes if i != camera_id]:
+            for otro_id in [i for i in self._fuentes if i != camera_id and i not in preservar]:
                 self.cerrar(otro_id)
             return self.abrir(camera_id)
 
@@ -127,6 +127,16 @@ class CameraManager:
         with self._lock:
             fuente = self._fuentes.get(camera_id)
         return fuente.get_latest_frame() if fuente is not None else None
+
+    def esperar_frame(self, camera_id: str, timeout_s: float) -> np.ndarray | None:
+        """Espera un frame real de una cámara ya abierta (o la abre)."""
+        fuente = self.abrir(camera_id)
+        return fuente.esperar_frame(timeout_s)
+
+    def esperar_frame_nuevo(self, camera_id: str, timeout_s: float) -> np.ndarray | None:
+        """Espera un frame distinto al actual (ráfaga one-shot)."""
+        fuente = self.abrir(camera_id)
+        return fuente.esperar_frame_nuevo(timeout_s)
 
     def camara(self, camera_id: str) -> Camera:
         """Atajo de lectura al repositorio, para no exponerlo entero a la vista."""

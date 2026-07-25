@@ -442,7 +442,11 @@ class MonitorView(ttk.Frame):
         self.pause_button.configure(text="Pausar  (P)")
         try:
             camara = self._camera_manager.camara(camera_id)
-            self.video_source = self._camera_manager.abrir_exclusiva(camera_id)
+            # Con parking activo no cerramos las demás: el one-shot necesita RTSP caliente.
+            if get_parking_bridge().enabled:
+                self.video_source = self._camera_manager.abrir(camera_id)
+            else:
+                self.video_source = self._camera_manager.abrir_exclusiva(camera_id)
         except CameraError as exc:
             self._set_status(str(exc), kind="error")
             self._set_fuente(None)
@@ -524,7 +528,9 @@ class MonitorView(ttk.Frame):
         """
         self._cancel_video_after()
         if self._fuente_propietario == "camara" and self._camara_activa_id is not None:
-            self._camera_manager.cerrar(self._camara_activa_id)
+            # Con parking: no matar RTSP al cambiar de vista (one-shot lo necesita).
+            if not get_parking_bridge().enabled:
+                self._camera_manager.cerrar(self._camara_activa_id)
         elif self._fuente_propietario == "archivo" and self.video_source is not None:
             self.video_source.stop()
         self.video_source = None

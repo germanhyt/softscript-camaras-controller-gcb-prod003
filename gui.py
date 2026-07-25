@@ -80,8 +80,20 @@ class App:
         self._update_system_stats()
         if self._poller_supervisor.start_background():
             logger.info("Pollers parking activos → captura one-shot automática")
+            self._preabrir_camaras_habilitadas()
         elif self._parking_bridge.disabled_reason:
             logger.info("Parking offline: %s", self._parking_bridge.disabled_reason)
+
+    def _preabrir_camaras_habilitadas(self) -> None:
+        """Mantiene RTSP calientes para que la orden no pague el warmup completo."""
+        for cam in self.repository.listar():
+            if not cam.habilitada:
+                continue
+            try:
+                self.camera_manager.abrir(cam.id)
+                logger.info("Cámara preabierta «%s» (%s)", cam.nombre, cam.poller_key)
+            except Exception as exc:
+                logger.warning("No se pudo preabrir «%s»: %s", cam.nombre, exc)
 
     def _on_oneshot_result(self, camera, result) -> None:
         """Feedback en la barra del Monitor (thread-safe vía after)."""

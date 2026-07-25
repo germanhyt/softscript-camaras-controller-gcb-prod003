@@ -10,5 +10,9 @@
   "http_max_retries": 3,
   "http_retry_backoff_seconds": 0.5,
   "ocr_min_confidence": 0.35,
-  "yolo_conf": 0.25
+  "yolo_conf": 0.25,
+  "oneshot_frame_wait_seconds": 8,
+  "oneshot_attempts": 3,
+  "oneshot_attempt_interval_seconds": 0.45,
+  "oneshot_save_failures": true
 }
