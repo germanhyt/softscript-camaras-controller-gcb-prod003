@@ -1,0 +1,16 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Symlinks generados para que ultralytics reconozca los exports OpenVINO
+.ov_cache/
+
+# Camaras registradas: cameras.json guarda las URLs RTSP CON usuario y contraseña
+data/
